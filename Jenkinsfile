@@ -185,14 +185,21 @@ pipeline {
                             docker-compose.yml \
                             ${EC2_USER}@${EC2_HOST}:${EC2_APP_DIR}/docker-compose.yml
 
-                            echo "STEP 5: Transferring ENV"
-                            timeout 30s scp \
+                            echo "STEP 5A: Checking ENV file size"
+                            wc -c < "$APP_ENV_FILE"
+
+                            echo "STEP 5B: Transferring ENV with verbose diagnostics"
+                            timeout 60s scp -v \
                             -o KexAlgorithms=curve25519-sha256 \
                             -o BatchMode=yes \
                             -o ConnectTimeout=10 \
                             -o StrictHostKeyChecking=accept-new \
+                            -o ServerAliveInterval=5 \
+                            -o ServerAliveCountMax=2 \
                             "$APP_ENV_FILE" \
-                            ${EC2_USER}@${EC2_HOST}:${EC2_APP_DIR}/.env
+                            "${EC2_USER}@${EC2_HOST}:${EC2_APP_DIR}/.env"
+
+                            echo "STEP 5 SUCCESS: ENV transferred"
 
                             echo "STEP 6: Setting permissions"
                             timeout 20s ssh -o BatchMode=yes \
