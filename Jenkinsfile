@@ -131,70 +131,78 @@ pipeline {
             }
         }
 
-        
 
 
-        
-stage('9. Transfer Compose and ENV Files to EC2') {
-    steps {
-        sshagent(credentials: ["${EC2_SSH_CREDENTIALS}"]) {
-            withCredentials([
-                file(
-                    credentialsId: 'app-env-file',
-                    variable: 'APP_ENV_FILE'
-                )
-            ]) {
-                sh '''
-                    set -eu
 
-                    echo "STEP 1: Checking ENV file"
-                    test -s "$APP_ENV_FILE"
-                    echo "ENV file verified"
 
-                    echo "STEP 2: Checking SSH"
-                    timeout 20s ssh -o BatchMode=yes \
-                      -o ConnectTimeout=10 \
-                      -o ServerAliveInterval=5 \
-                      -o StrictHostKeyChecking=accept-new \
-                      ${EC2_USER}@${EC2_HOST} \
-                      "echo SSH_CONNECTION_SUCCESS"
 
-                    echo "STEP 3: Creating directory"
-                    timeout 20s ssh -o BatchMode=yes \
-                    -o ConnectTimeout=10 \
-                    -o StrictHostKeyChecking=accept-new \
-                      ${EC2_USER}@${EC2_HOST} \
-                      "mkdir -p ${EC2_APP_DIR}"
+        stage('9. Transfer Compose and ENV Files to EC2') {
+            steps {
+                sshagent(credentials: ["${EC2_SSH_CREDENTIALS}"]) {
+                    withCredentials([
+                        file(
+                            credentialsId: 'app-env-file',
+                            variable: 'APP_ENV_FILE'
+                        )
+                    ]) {
+                        sh '''
+                            set -eu
 
-                    echo "STEP 4: Transferring Compose"
-                    timeout 30s scp -v \
-                      -o BatchMode=yes \
-                      -o ConnectTimeout=10 \
-                      -o StrictHostKeyChecking=accept-new \
-                      docker-compose.yml \
-                      ${EC2_USER}@${EC2_HOST}:${EC2_APP_DIR}/docker-compose.yml
+                            echo "STEP 1: Checking ENV file"
+                            test -s "$APP_ENV_FILE"
+                            echo "ENV file verified"
 
-                    echo "STEP 5: Transferring ENV"
-                    timeout 30s scp \
-                      -o BatchMode=yes \
-                      -o ConnectTimeout=10 \
-                      -o StrictHostKeyChecking=accept-new \
-                      "$APP_ENV_FILE" \
-                      ${EC2_USER}@${EC2_HOST}:${EC2_APP_DIR}/.env
+                            echo "STEP 2A: Checking Jenkins SSH Agent"
+                            ssh-add -l
 
-                    echo "STEP 6: Setting permissions"
-                    timeout 20s ssh -o BatchMode=yes \
-                    -o ConnectTimeout=10 \
-                    -o StrictHostKeyChecking=accept-new \
-                      ${EC2_USER}@${EC2_HOST} \
-                      "chmod 600 ${EC2_APP_DIR}/.env"
+                            echo "STEP 2B: Testing SSH with verbose diagnostics"
+                            timeout 25s ssh -vvv \
+                            -o BatchMode=yes \
+                            -o ConnectTimeout=10 \
+                            -o ConnectionAttempts=1 \
+                            -o IdentitiesOnly=no \
+                            -o PreferredAuthentications=publickey \
+                            -o StrictHostKeyChecking=accept-new \
+                            ${EC2_USER}@${EC2_HOST} \
+                            "echo SSH_CONNECTION_SUCCESS"
 
-                    echo "ALL FILE TRANSFERS SUCCESSFUL"
-                '''
+                            echo "STEP 3: Creating directory"
+                            timeout 20s ssh -o BatchMode=yes \
+                            -o ConnectTimeout=10 \
+                            -o StrictHostKeyChecking=accept-new \
+                            ${EC2_USER}@${EC2_HOST} \
+                            "mkdir -p ${EC2_APP_DIR}"
+
+                            echo "STEP 4: Transferring Compose"
+                            timeout 30s scp -v \
+                            -o BatchMode=yes \
+                            -o ConnectTimeout=10 \
+                            -o StrictHostKeyChecking=accept-new \
+                            docker-compose.yml \
+                            ${EC2_USER}@${EC2_HOST}:${EC2_APP_DIR}/docker-compose.yml
+
+                            echo "STEP 5: Transferring ENV"
+                            timeout 30s scp \
+                            -o BatchMode=yes \
+                            -o ConnectTimeout=10 \
+                            -o StrictHostKeyChecking=accept-new \
+                            "$APP_ENV_FILE" \
+                            ${EC2_USER}@${EC2_HOST}:${EC2_APP_DIR}/.env
+
+                            echo "STEP 6: Setting permissions"
+                            timeout 20s ssh -o BatchMode=yes \
+                            -o ConnectTimeout=10 \
+                            -o StrictHostKeyChecking=accept-new \
+                            ${EC2_USER}@${EC2_HOST} \
+                            "chmod 600 ${EC2_APP_DIR}/.env"
+
+                            echo "ALL FILE TRANSFERS SUCCESSFUL"
+                        '''
+                    }
+                }
             }
         }
-    }
-}
+
 
 
 
@@ -315,7 +323,7 @@ REMOTE
             }
         }
     }
-    
+
 
 
     post {
