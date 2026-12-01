@@ -155,8 +155,8 @@ pipeline {
                             echo "STEP 2A: Checking Jenkins SSH Agent"
                             ssh-add -l
 
-                            echo "STEP 2B: Testing SSH with verbose diagnostics"
-                            timeout 25s ssh -vvv \
+                            echo "STEP 2B: Testing SSH and creating EC2 directory"
+                            timeout 30s ssh -T \
                             -o KexAlgorithms=curve25519-sha256 \
                             -o BatchMode=yes \
                             -o ConnectTimeout=10 \
@@ -164,16 +164,17 @@ pipeline {
                             -o IdentitiesOnly=no \
                             -o PreferredAuthentications=publickey \
                             -o StrictHostKeyChecking=accept-new \
-                            ${EC2_USER}@${EC2_HOST} \
-                            "echo SSH_CONNECTION_SUCCESS"
+                            -o ServerAliveInterval=5 \
+                            -o ServerAliveCountMax=2 \
+                            "${EC2_USER}@${EC2_HOST}" \
+                            "set -eu
+                            echo REMOTE_SHELL_OK
+                            whoami
+                            mkdir -p '${EC2_APP_DIR}'
+                            test -d '${EC2_APP_DIR}'
+                            echo EC2_DIRECTORY_READY"
 
-                            echo "STEP 3: Creating directory"
-                            timeout 20s ssh -o BatchMode=yes \
-                            -o KexAlgorithms=curve25519-sha256 \
-                            -o ConnectTimeout=10 \
-                            -o StrictHostKeyChecking=accept-new \
-                            ${EC2_USER}@${EC2_HOST} \
-                            "mkdir -p ${EC2_APP_DIR}"
+                            echo "STEP 2B SUCCESS: SSH and directory creation completed!"
 
                             echo "STEP 4: Transferring Compose"
                             timeout 30s scp -v \
@@ -219,8 +220,27 @@ pipeline {
                         set -eu
 
                         echo "Starting EC2 deployment..."
+                        echo "STEP 1: Testing SSH remote command execution..."
 
-                        ssh -o StrictHostKeyChecking=accept-new \
+                        timeout 30s ssh \
+                        -T \
+                        -o BatchMode=yes \
+                        -o StrictHostKeyChecking=accept-new \
+                        -o ConnectTimeout=10 \
+                        -o ServerAliveInterval=5 \
+                        -o ServerAliveCountMax=2 \
+                        -o KexAlgorithms=curve25519-sha256 \
+                        ${EC2_USER}@${EC2_HOST} \
+                        'echo REMOTE_SHELL_OK; whoami; date'
+
+                        echo "STEP 1 SUCCESS: Remote SSH command executed!"
+
+                        timeout 180s ssh \
+                        -o BatchMode=yes \
+                        -o StrictHostKeyChecking=accept-new \
+                        -o ConnectTimeout=10 \
+                        -o ServerAliveInterval=5 \
+                        -o ServerAliveCountMax=2 \
                         -o KexAlgorithms=curve25519-sha256 \
                           ${EC2_USER}@${EC2_HOST} \
                           "bash -s -- '${AWS_REGION}' '${REGISTRY}' '${ECR_BACKEND}' '${ECR_FRONTEND}' '${BUILD_NUMBER}' '${EC2_APP_DIR}'" <<'REMOTE'
