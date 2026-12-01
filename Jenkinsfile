@@ -157,6 +157,7 @@ pipeline {
 
                             echo "STEP 2B: Testing SSH with verbose diagnostics"
                             timeout 25s ssh -vvv \
+                            -o KexAlgorithms=curve25519-sha256 \
                             -o BatchMode=yes \
                             -o ConnectTimeout=10 \
                             -o ConnectionAttempts=1 \
@@ -168,6 +169,7 @@ pipeline {
 
                             echo "STEP 3: Creating directory"
                             timeout 20s ssh -o BatchMode=yes \
+                            -o KexAlgorithms=curve25519-sha256 \
                             -o ConnectTimeout=10 \
                             -o StrictHostKeyChecking=accept-new \
                             ${EC2_USER}@${EC2_HOST} \
@@ -175,6 +177,7 @@ pipeline {
 
                             echo "STEP 4: Transferring Compose"
                             timeout 30s scp -v \
+                            -o KexAlgorithms=curve25519-sha256 \
                             -o BatchMode=yes \
                             -o ConnectTimeout=10 \
                             -o StrictHostKeyChecking=accept-new \
@@ -183,6 +186,7 @@ pipeline {
 
                             echo "STEP 5: Transferring ENV"
                             timeout 30s scp \
+                            -o KexAlgorithms=curve25519-sha256 \
                             -o BatchMode=yes \
                             -o ConnectTimeout=10 \
                             -o StrictHostKeyChecking=accept-new \
@@ -191,6 +195,7 @@ pipeline {
 
                             echo "STEP 6: Setting permissions"
                             timeout 20s ssh -o BatchMode=yes \
+                            -o KexAlgorithms=curve25519-sha256 \
                             -o ConnectTimeout=10 \
                             -o StrictHostKeyChecking=accept-new \
                             ${EC2_USER}@${EC2_HOST} \
@@ -216,6 +221,7 @@ pipeline {
                         echo "Starting EC2 deployment..."
 
                         ssh -o StrictHostKeyChecking=accept-new \
+                        -o KexAlgorithms=curve25519-sha256 \
                           ${EC2_USER}@${EC2_HOST} \
                           "bash -s -- '${AWS_REGION}' '${REGISTRY}' '${ECR_BACKEND}' '${ECR_FRONTEND}' '${BUILD_NUMBER}' '${EC2_APP_DIR}'" <<'REMOTE'
 
