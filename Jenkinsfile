@@ -156,7 +156,7 @@ pipeline {
                             ssh-add -l
 
                             echo "STEP 2B: Testing SSH and creating EC2 directory"
-                            timeout 30s ssh -T \
+                            timeout 30s ssh -vvv -T \
                             -o KexAlgorithms=curve25519-sha256 \
                             -o BatchMode=yes \
                             -o ConnectTimeout=10 \
