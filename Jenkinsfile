@@ -136,6 +136,7 @@ pipeline {
 
 
 
+
         stage('9. Transfer Compose and ENV Files to EC2') {
             steps {
                 sshagent(credentials: ["${EC2_SSH_CREDENTIALS}"]) {
@@ -148,66 +149,61 @@ pipeline {
                         sh '''
                             set -eu
 
-                            echo "STEP 1: Checking ENV file"
-                            test -s "$APP_ENV_FILE"
-                            echo "ENV file verified"
+                            retry() {
+                                attempt=1
+                                while [ "$attempt" -le 3 ]; do
+                                    echo "Attempt $attempt of 3"
+                                    if "$@"; then
+                                        return 0
+                                    fi
+                                    if [ "$attempt" -lt 3 ]; then
+                                        sleep 5
+                                    fi
+                                    attempt=$((attempt + 1))
+                                done
+                                echo "ERROR: Operation failed after 3 attempts"
+                                return 1
+                            }
 
-                            echo "STEP 2A: Checking Jenkins SSH Agent"
+                            echo "STEP 1: Verify ENV file"
+                            test -s "$APP_ENV_FILE"
                             ssh-add -l
 
-                            echo "STEP 2B: Testing SSH and creating EC2 directory"
-                            timeout 30s ssh -vvv -T \
-                            -o KexAlgorithms=curve25519-sha256 \
-                            -o BatchMode=yes \
-                            -o ConnectTimeout=10 \
-                            -o ConnectionAttempts=1 \
-                            -o IdentitiesOnly=no \
-                            -o PreferredAuthentications=publickey \
-                            -o StrictHostKeyChecking=accept-new \
-                            -o ServerAliveInterval=5 \
-                            -o ServerAliveCountMax=2 \
-                            "${EC2_USER}@${EC2_HOST}" \
-                            "set -eu
-                            echo REMOTE_SHELL_OK
-                            whoami
-                            mkdir -p '${EC2_APP_DIR}'
-                            test -d '${EC2_APP_DIR}'
-                            echo EC2_DIRECTORY_READY"
+                            echo "STEP 2: Create EC2 directory"
+                            retry timeout 45s ssh -T \
+                                -o BatchMode=yes \
+                                -o ConnectTimeout=15 \
+                                -o ConnectionAttempts=1 \
+                                -o StrictHostKeyChecking=accept-new \
+                                "${EC2_USER}@${EC2_HOST}" \
+                                "mkdir -p '${EC2_APP_DIR}' && test -d '${EC2_APP_DIR}'"
 
-                            echo "STEP 2B SUCCESS: SSH and directory creation completed!"
+                            echo "STEP 3: Transfer Compose file"
+                            retry timeout 60s scp \
+                                -o BatchMode=yes \
+                                -o ConnectTimeout=15 \
+                                -o ConnectionAttempts=1 \
+                                -o StrictHostKeyChecking=accept-new \
+                                docker-compose.yml \
+                                "${EC2_USER}@${EC2_HOST}:${EC2_APP_DIR}/docker-compose.yml"
 
-                            echo "STEP 4: Transferring Compose"
-                            timeout 30s scp -v \
-                            -o KexAlgorithms=curve25519-sha256 \
-                            -o BatchMode=yes \
-                            -o ConnectTimeout=10 \
-                            -o StrictHostKeyChecking=accept-new \
-                            docker-compose.yml \
-                            ${EC2_USER}@${EC2_HOST}:${EC2_APP_DIR}/docker-compose.yml
+                            echo "STEP 4: Transfer ENV file"
+                            retry timeout 60s scp \
+                                -o BatchMode=yes \
+                                -o ConnectTimeout=15 \
+                                -o ConnectionAttempts=1 \
+                                -o StrictHostKeyChecking=accept-new \
+                                "$APP_ENV_FILE" \
+                                "${EC2_USER}@${EC2_HOST}:${EC2_APP_DIR}/.env"
 
-                            echo "STEP 5A: Checking ENV file size"
-                            wc -c < "$APP_ENV_FILE"
-
-                            echo "STEP 5B: Transferring ENV with verbose diagnostics"
-                            timeout 60s scp -v \
-                            -o KexAlgorithms=curve25519-sha256 \
-                            -o BatchMode=yes \
-                            -o ConnectTimeout=10 \
-                            -o StrictHostKeyChecking=accept-new \
-                            -o ServerAliveInterval=5 \
-                            -o ServerAliveCountMax=2 \
-                            "$APP_ENV_FILE" \
-                            "${EC2_USER}@${EC2_HOST}:${EC2_APP_DIR}/.env"
-
-                            echo "STEP 5 SUCCESS: ENV transferred"
-
-                            echo "STEP 6: Setting permissions"
-                            timeout 20s ssh -o BatchMode=yes \
-                            -o KexAlgorithms=curve25519-sha256 \
-                            -o ConnectTimeout=10 \
-                            -o StrictHostKeyChecking=accept-new \
-                            ${EC2_USER}@${EC2_HOST} \
-                            "chmod 600 ${EC2_APP_DIR}/.env"
+                            echo "STEP 5: Set ENV permissions"
+                            retry timeout 45s ssh \
+                                -o BatchMode=yes \
+                                -o ConnectTimeout=15 \
+                                -o ConnectionAttempts=1 \
+                                -o StrictHostKeyChecking=accept-new \
+                                "${EC2_USER}@${EC2_HOST}" \
+                                "chmod 600 '${EC2_APP_DIR}/.env'"
 
                             echo "ALL FILE TRANSFERS SUCCESSFUL"
                         '''
@@ -220,37 +216,66 @@ pipeline {
 
 
 
+
+
         stage('10. Pull Images and Deploy on EC2') {
             steps {
                 sshagent(credentials: ['EC2-SSH-PrivateKey']) {
                     sh '''
                         set -eu
 
-                        echo "Starting EC2 deployment..."
-                        echo "STEP 1: Testing SSH remote command execution..."
+                        retry() {
+                            attempt=1
+                            max_attempts=3
 
-                        timeout 30s ssh \
-                        -T \
-                        -o BatchMode=yes \
-                        -o StrictHostKeyChecking=accept-new \
-                        -o ConnectTimeout=10 \
-                        -o ServerAliveInterval=5 \
-                        -o ServerAliveCountMax=2 \
-                        -o KexAlgorithms=curve25519-sha256 \
-                        ${EC2_USER}@${EC2_HOST} \
-                        'echo REMOTE_SHELL_OK; whoami; date'
+                            while [ "$attempt" -le "$max_attempts" ]; do
+                                echo "SSH attempt $attempt of $max_attempts"
 
-                        echo "STEP 1 SUCCESS: Remote SSH command executed!"
+                                if "$@"; then
+                                    echo "Command succeeded"
+                                    return 0
+                                fi
 
-                        timeout 180s ssh \
-                        -o BatchMode=yes \
-                        -o StrictHostKeyChecking=accept-new \
-                        -o ConnectTimeout=10 \
-                        -o ServerAliveInterval=5 \
-                        -o ServerAliveCountMax=2 \
-                        -o KexAlgorithms=curve25519-sha256 \
-                          ${EC2_USER}@${EC2_HOST} \
-                          "bash -s -- '${AWS_REGION}' '${REGISTRY}' '${ECR_BACKEND}' '${ECR_FRONTEND}' '${BUILD_NUMBER}' '${EC2_APP_DIR}'" <<'REMOTE'
+                                echo "SSH operation failed"
+
+                                if [ "$attempt" -lt "$max_attempts" ]; then
+                                    echo "Retrying in 5 seconds..."
+                                    sleep 5
+                                fi
+
+                                attempt=$((attempt + 1))
+                            done
+
+                            echo "ERROR: All SSH attempts failed"
+                            return 1
+                        }
+
+                        echo "STEP 1: Testing SSH remote command execution"
+
+                        retry timeout 45s ssh -T \
+                            -o BatchMode=yes \
+                            -o StrictHostKeyChecking=accept-new \
+                            -o ConnectTimeout=15 \
+                            -o ConnectionAttempts=1 \
+                            -o ServerAliveInterval=10 \
+                            -o ServerAliveCountMax=3 \
+                            "${EC2_USER}@${EC2_HOST}" \
+                            'echo REMOTE_SHELL_OK; whoami; date'
+
+                        echo "STEP 1 SUCCESS"
+
+                        echo "STEP 2: Pulling and deploying build ${BUILD_NUMBER}"
+
+                        timeout 300s ssh \
+                            -T \
+                            -o BatchMode=yes \
+                            -o StrictHostKeyChecking=accept-new \
+                            -o ConnectTimeout=15 \
+                            -o ConnectionAttempts=1 \
+                            -o ServerAliveInterval=10 \
+                            -o ServerAliveCountMax=3 \
+                            "${EC2_USER}@${EC2_HOST}" \
+                            "bash -s -- '${AWS_REGION}' '${REGISTRY}' '${ECR_BACKEND}' '${ECR_FRONTEND}' '${BUILD_NUMBER}' '${EC2_APP_DIR}'" <<'REMOTE'
 
                         set -eu
 
@@ -303,7 +328,7 @@ EOF
                           --username AWS \
                           --password-stdin "$REGISTRY"
 
-                        echo "Pulling latest application images..."
+                        echo "Pulling application images..."
 
                         sudo docker compose \
                           -f docker-compose.yml \
@@ -333,6 +358,7 @@ REMOTE
                 }
             }
         }
+
 
 
         stage('11. Verify ECR Images') {
